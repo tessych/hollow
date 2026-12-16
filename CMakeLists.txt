@@ -13,3 +13,7 @@ target_link_libraries(hollow_sdk PUBLIC hollow_core PRIVATE nlohmann_json::nlohm
 add_library(hollow_coverage STATIC coverage/lcov.cpp coverage/llvm_json.cpp)
 target_include_directories(hollow_coverage PUBLIC coverage/include)
 target_link_libraries(hollow_coverage PUBLIC hollow_sdk PRIVATE nlohmann_json::nlohmann_json)
+
+add_executable(hollow_cli cli/main.cpp)
+target_link_libraries(hollow_cli PRIVATE hollow_coverage hollow_sdk)
+set_target_properties(hollow_cli PROPERTIES OUTPUT_NAME hollow)
