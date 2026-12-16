@@ -5,11 +5,11 @@ add_library(hollow_core INTERFACE)
 target_compile_features(hollow_core INTERFACE cxx_std_23)
 target_include_directories(hollow_core INTERFACE core/include)
 
-add_library(hollow_sdk STATIC sdk/import.cpp sdk/html.cpp)
-target_include_directories(hollow_sdk PUBLIC sdk/include)
-target_link_libraries(hollow_sdk PUBLIC hollow_core)
-
 find_package(nlohmann_json 3.9 CONFIG REQUIRED)
+add_library(hollow_sdk STATIC sdk/import.cpp sdk/html.cpp sdk/json.cpp)
+target_include_directories(hollow_sdk PUBLIC sdk/include)
+target_link_libraries(hollow_sdk PUBLIC hollow_core PRIVATE nlohmann_json::nlohmann_json)
+
 add_library(hollow_coverage STATIC coverage/lcov.cpp coverage/llvm_json.cpp)
 target_include_directories(hollow_coverage PUBLIC coverage/include)
 target_link_libraries(hollow_coverage PUBLIC hollow_sdk PRIVATE nlohmann_json::nlohmann_json)
