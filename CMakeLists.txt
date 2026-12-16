@@ -5,7 +5,7 @@ add_library(hollow_core INTERFACE)
 target_compile_features(hollow_core INTERFACE cxx_std_23)
 target_include_directories(hollow_core INTERFACE core/include)
 
-add_library(hollow_sdk STATIC sdk/import.cpp)
+add_library(hollow_sdk STATIC sdk/import.cpp sdk/html.cpp)
 target_include_directories(hollow_sdk PUBLIC sdk/include)
 target_link_libraries(hollow_sdk PUBLIC hollow_core)
 
