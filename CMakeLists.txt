@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.28)
+project(hollow LANGUAGES CXX)
+
+add_library(hollow_core INTERFACE)
+target_compile_features(hollow_core INTERFACE cxx_std_23)
+target_include_directories(hollow_core INTERFACE core/include)
+
+add_library(hollow_sdk STATIC sdk/import.cpp)
+target_include_directories(hollow_sdk PUBLIC sdk/include)
+target_link_libraries(hollow_sdk PUBLIC hollow_core)
+
+add_library(hollow_coverage STATIC coverage/lcov.cpp)
+target_include_directories(hollow_coverage PUBLIC coverage/include)
+target_link_libraries(hollow_coverage PUBLIC hollow_sdk)
