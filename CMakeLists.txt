@@ -14,11 +14,11 @@ add_library(hollow_coverage STATIC coverage/lcov.cpp coverage/llvm_json.cpp)
 target_include_directories(hollow_coverage PUBLIC coverage/include)
 target_link_libraries(hollow_coverage PUBLIC hollow_sdk PRIVATE nlohmann_json::nlohmann_json)
 
-add_executable(hollow_cli cli/main.cpp)
-target_link_libraries(hollow_cli PRIVATE hollow_coverage hollow_sdk)
-set_target_properties(hollow_cli PROPERTIES OUTPUT_NAME hollow)
-
 find_package(SQLite3 REQUIRED)
 add_library(hollow_storage STATIC storage/report_store.cpp)
 target_include_directories(hollow_storage PUBLIC storage/include)
 target_link_libraries(hollow_storage PUBLIC hollow_sdk PRIVATE SQLite::SQLite3)
+
+add_executable(hollow_cli cli/main.cpp)
+target_link_libraries(hollow_cli PRIVATE hollow_coverage hollow_storage hollow_sdk)
+set_target_properties(hollow_cli PROPERTIES OUTPUT_NAME hollow)

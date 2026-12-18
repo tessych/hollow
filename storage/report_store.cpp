@@ -38,17 +38,24 @@ std::expected<std::string_view, std::string> read_text(sqlite3_stmt* query) {
 
 c_report_store::c_report_store(connection database) : database_(std::move(database)) {}
 
-std::expected<c_report_store, std::string> c_report_store::open(const std::filesystem::path& path) {
+std::expected<c_report_store, std::string> c_report_store::open(
+    const std::filesystem::path& path, access_mode mode) {
     const auto filename = path.u8string();
     if (filename.empty() || filename.contains(u8'\0'))
         return std::unexpected("Invalid database path");
 
     sqlite3* raw = nullptr;
-    const auto status = sqlite3_open_v2(reinterpret_cast<const char*>(filename.c_str()), &raw,
-                                        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+    const int flags = mode == access_mode::read_only
+        ? SQLITE_OPEN_READONLY
+        : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+    const auto status = sqlite3_open_v2(
+        reinterpret_cast<const char*>(filename.c_str()), &raw, flags, nullptr);
     connection db{raw, sqlite3_close_v2};
     if (status != SQLITE_OK)
         return std::unexpected(raw ? sqlite3_errmsg(raw) : sqlite3_errstr(status));
+
+    if (mode == access_mode::read_only)
+        return c_report_store{std::move(db)};
 
     constexpr auto schema = "CREATE TABLE IF NOT EXISTS hollow_reports ("
                             "name TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)";

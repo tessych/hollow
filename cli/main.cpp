@@ -3,6 +3,7 @@
 #include <hollow/sdk/compare.hpp>
 #include <hollow/sdk/html.hpp>
 #include <hollow/sdk/json.hpp>
+#include <hollow/sdk/report_store.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,9 @@ constexpr std::array readers{
 void print_usage(std::ostream& stream) {
     stream << "Usage: hollow convert <input-format> <json|html> <file|->\n"
               "       hollow compare <input-format> <baseline> <current>\n"
+              "       hollow save <input-format> <database> <name> <file|->\n"
+              "       hollow list <database>\n"
+              "       hollow export <database> <name> <json|html>\n"
               "Input formats:";
     for (const auto& reader : readers)
         stream << ' ' << reader.name;
@@ -85,40 +89,66 @@ std::expected<std::string, std::string> compare_reports(
                        change->line_difference, points);
 }
 
-std::expected<std::string, std::string> convert_report(
-    const reader_t& reader, std::string_view target, const char* path) {
-    const auto report = read_report(reader, path);
+using command_result = std::expected<std::string, std::string>;
+using store = hollow::c_report_store;
+
+command_result render(const hollow::import_result& report, std::string_view target) {
     if (!report)
         return std::unexpected(report.error());
 
     return target == "html" ? hollow::export_html(*report) : hollow::export_json(*report);
 }
 
+command_result save_report(const reader_t& reader, const char* path,
+                           std::string_view name, const char* input) {
+    if (name.empty() || name.find_first_of("\r\n") != name.npos)
+        return std::unexpected("Expected a nonempty, single-line report name");
+    if (std::string_view{path} == ":memory:")
+        return std::unexpected("Saving requires a persistent database");
+
+    const auto report = read_report(reader, input);
+    if (!report)
+        return std::unexpected(report.error());
+
+    auto db = store::open(path);
+    if (!db)
+        return std::unexpected(db.error());
+    if (auto saved = db->save(name, *report); !saved)
+        return std::unexpected(saved.error());
+
+    return std::string{};
 }
 
-int main(int argc, char* argv[]) try {
-    if (argc == 2 && std::string_view{argv[1]} == "--help") {
-        print_usage(std::cout);
-        return 0;
-    }
+command_result list_reports(const char* path) {
+    const auto db = store::open(path, store::access_mode::read_only);
+    if (!db)
+        return std::unexpected(db.error());
 
-    if (argc != 5) {
-        print_usage(std::cerr);
-        return 2;
-    }
+    const auto names = db->names();
+    if (!names)
+        return std::unexpected(names.error());
 
-    const std::string_view command = argv[1];
-    const auto reader = std::ranges::find(readers, std::string_view{argv[2]}, &reader_t::name);
-    const std::string_view first = argv[3];
-    const bool convert = command == "convert" && (first == "json" || first == "html");
-    const bool compare = command == "compare" && !(first == "-" && std::string_view{argv[4]} == "-");
-    if (reader == readers.end() || (!convert && !compare)) {
-        print_usage(std::cerr);
-        return 2;
+    std::string output;
+    for (const auto& name : *names) {
+        output += name;
+        output += '\n';
     }
+    return output;
+}
 
-    const auto output = compare ? compare_reports(*reader, argv[3], argv[4])
-                                : convert_report(*reader, first, argv[4]);
+command_result export_report(const char* path, std::string_view name, std::string_view target) {
+    const auto db = store::open(path, store::access_mode::read_only);
+    if (!db)
+        return std::unexpected(db.error());
+
+    return render(db->load(name), target);
+}
+
+bool is_output_format(std::string_view format) {
+    return format == "json" || format == "html";
+}
+
+int write_result(const command_result& output) {
     if (!output) {
         std::cerr << "hollow: " << output.error() << '\n';
         return 1;
@@ -129,6 +159,36 @@ int main(int argc, char* argv[]) try {
         return 1;
     }
     return 0;
+}
+
+}
+
+int main(int argc, char* argv[]) try {
+    const std::string_view command = argc > 1 ? argv[1] : "";
+    if (command == "--help" && argc == 2) {
+        print_usage(std::cout);
+        return 0;
+    }
+    if (command == "list" && argc == 3)
+        return write_result(list_reports(argv[2]));
+    if (command == "export" && argc == 5 && is_output_format(argv[4]))
+        return write_result(export_report(argv[2], argv[3], argv[4]));
+
+    if (argc >= 5) {
+        const auto reader = std::ranges::find(readers, std::string_view{argv[2]}, &reader_t::name);
+        if (reader != readers.end()) {
+            if (command == "save" && argc == 6)
+                return write_result(save_report(*reader, argv[3], argv[4], argv[5]));
+            if (command == "convert" && argc == 5 && is_output_format(argv[3]))
+                return write_result(render(read_report(*reader, argv[4]), argv[3]));
+            if (command == "compare" && argc == 5 &&
+                (std::string_view{argv[3]} != "-" || std::string_view{argv[4]} != "-"))
+                return write_result(compare_reports(*reader, argv[3], argv[4]));
+        }
+    }
+
+    print_usage(std::cerr);
+    return 2;
 } catch (const std::exception& error) {
     std::cerr << "hollow: " << error.what() << '\n';
     return 1;

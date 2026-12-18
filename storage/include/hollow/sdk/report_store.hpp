@@ -12,8 +12,10 @@ namespace hollow {
 
 class c_report_store {
 public:
+    enum class access_mode { read_only, read_write };
+
     [[nodiscard]] static std::expected<c_report_store, std::string> open(
-        const std::filesystem::path& path);
+        const std::filesystem::path& path, access_mode mode = access_mode::read_write);
 
     [[nodiscard]] std::expected<void, std::string> save(
         std::string_view name, const report_t& report);
