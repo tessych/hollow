@@ -4,6 +4,7 @@
 #include <hollow/sdk/html.hpp>
 #include <hollow/sdk/json.hpp>
 #include <hollow/sdk/report_store.hpp>
+#include <hollow/sdk/sarif.hpp>
 
 #include <algorithm>
 #include <array>
@@ -25,12 +26,13 @@ struct reader_t {
 constexpr std::array readers{
     reader_t{"lcov", hollow::read_lcov},
     reader_t{"llvm-json", hollow::read_llvm_json},
-    reader_t{"json", hollow::read_json}
+    reader_t{"json", hollow::read_json},
+    reader_t{"sarif", hollow::read_sarif}
 };
 
 void print_usage(std::ostream& stream) {
     stream << "Usage: hollow convert <input-format> <json|html> <file|->\n"
-              "       hollow compare <input-format> <baseline> <current>\n"
+              "       hollow compare <coverage-format> <baseline> <current>\n"
               "       hollow compare --db <database> <baseline-name> <current-name>\n"
               "       hollow save <input-format> <database> <name> <file|->\n"
               "       hollow list <database>\n"
@@ -39,7 +41,8 @@ void print_usage(std::ostream& stream) {
     for (const auto& reader : readers)
         stream << ' ' << reader.name;
 
-    stream << "\nUse - for one input. Results are written to standard output.\n"
+    stream << "\nComparison requires reports with line coverage.\n"
+              "Use - for one input. Results are written to standard output.\n"
               "Example: hollow convert lcov html coverage.info > report.html\n";
 }
 

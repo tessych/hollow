@@ -6,7 +6,7 @@ target_compile_features(hollow_core INTERFACE cxx_std_23)
 target_include_directories(hollow_core INTERFACE core/include)
 
 find_package(nlohmann_json 3.9 CONFIG REQUIRED)
-add_library(hollow_sdk STATIC sdk/compare.cpp sdk/import.cpp sdk/html.cpp sdk/json.cpp)
+add_library(hollow_sdk STATIC sdk/compare.cpp sdk/import.cpp sdk/html.cpp sdk/json.cpp sdk/sarif.cpp)
 target_include_directories(hollow_sdk PUBLIC sdk/include)
 target_link_libraries(hollow_sdk PUBLIC hollow_core PRIVATE nlohmann_json::nlohmann_json)
 
