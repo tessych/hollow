@@ -2,6 +2,16 @@
 
 namespace hollow {
 
+diagnostic_groups compare_diagnostics(const report_t& baseline, const report_t& current) {
+    diagnostic_groups groups;
+    for (const auto& diagnostic : baseline.diagnostics)
+        ++groups[diagnostic].baseline;
+    for (const auto& diagnostic : current.diagnostics)
+        ++groups[diagnostic].current;
+
+    return groups;
+}
+
 std::expected<coverage_change_t, std::string> compare_coverage(
     const report_t& baseline, const report_t& current) {
     if (!baseline.coverage || !current.coverage)

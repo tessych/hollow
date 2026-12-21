@@ -36,6 +36,8 @@ void print_usage(std::ostream& stream) {
     stream << "Usage: hollow convert <input-format> <json|html|sarif> <file|->\n"
               "       hollow compare <coverage-format> <baseline> <current>\n"
               "       hollow compare --db <database> <baseline-name> <current-name>\n"
+              "       hollow diagnostics <input-format> [baseline] <current>\n"
+              "       hollow diagnostics --db <database> [baseline-name] <current-name>\n"
               "       hollow save <input-format> <database> <name> <file|->\n"
               "       hollow list <database>\n"
               "       hollow export <database> <name> <json|html|sarif>\n"
@@ -43,7 +45,7 @@ void print_usage(std::ostream& stream) {
     for (const auto& reader : readers)
         stream << ' ' << reader.name;
 
-    stream << "\nComparison requires reports with line coverage.\n"
+    stream << "\ncompare requires line coverage. diagnostics groups by message, file and line.\n"
               "sanitizer reads plain-text ASan, UBSan and MSan diagnostic headers.\n"
               "Use - for one input. Results are written to standard output.\n"
               "Example: hollow convert lcov html coverage.info > report.html\n";
@@ -74,14 +76,53 @@ hollow::import_result read_report(const reader_t& reader, const char* path) {
 using command_result = std::expected<std::string, std::string>;
 using store = hollow::c_report_store;
 
-command_result compare_reports(const auto& load, const char* baseline_id, const char* current_id) {
-    const auto baseline = load(baseline_id);
+std::string render_diagnostics(const hollow::report_t& baseline, const hollow::report_t& current,
+                               bool comparing) {
+    const auto groups = hollow::compare_diagnostics(baseline, current);
+    auto output = std::format("Diagnostic groups: {}\n", groups.size());
+    for (const auto& [diagnostic, counts] : groups) {
+        if (comparing) {
+            std::string_view status = "unchanged";
+            if (!counts.baseline)
+                status = "new";
+            else if (!counts.current)
+                status = "absent";
+            else if (counts.baseline != counts.current)
+                status = "changed";
+            output += std::format("[{} {} -> {}] ", status, counts.baseline, counts.current);
+        } else {
+            output += std::format("[{}] ", counts.current);
+        }
+
+        if (diagnostic.file)
+            output += std::format("{:?}", *diagnostic.file);
+        if (diagnostic.line)
+            output += std::format(":{}", *diagnostic.line);
+        if (diagnostic.file || diagnostic.line)
+            output += " ";
+        output += std::format("{:?}\n", diagnostic.message);
+    }
+    return output;
+}
+
+command_result compare_reports(const auto& load, std::span<char*> inputs, bool diagnostics) {
+    if (inputs.size() == 1) {
+        const auto report = load(inputs.front());
+        if (!report)
+            return std::unexpected(report.error());
+        return render_diagnostics({}, *report, false);
+    }
+
+    const auto baseline = load(inputs.front());
     if (!baseline)
         return std::unexpected("Baseline: " + baseline.error());
 
-    const auto current = load(current_id);
+    const auto current = load(inputs.back());
     if (!current)
         return std::unexpected("Current: " + current.error());
+
+    if (diagnostics)
+        return render_diagnostics(*baseline, *current, true);
 
     const auto change = hollow::compare_coverage(*baseline, *current);
     if (!change)
@@ -98,12 +139,12 @@ command_result compare_reports(const auto& load, const char* baseline_id, const 
                        change->line_difference, points);
 }
 
-command_result compare_stored(const char* path, const char* baseline, const char* current) {
+command_result compare_stored(const char* path, std::span<char*> inputs, bool diagnostics) {
     const auto db = store::open(path, store::access_mode::read_only);
     if (!db)
         return std::unexpected(db.error());
 
-    return compare_reports([&db](const char* name) { return db->load(name); }, baseline, current);
+    return compare_reports([&db](const char* name) { return db->load(name); }, inputs, diagnostics);
 }
 
 command_result render(const hollow::import_result& report, std::string_view target) {
@@ -191,20 +232,25 @@ int main(int argc, char* argv[]) try {
     if (command == "export" && argc == 5 && is_output_format(argv[4]))
         return write_result(export_report(argv[2], argv[3], argv[4]));
 
-    if (command == "compare" && argc == 6 && std::string_view{argv[2]} == "--db")
-        return write_result(compare_stored(argv[3], argv[4], argv[5]));
+    const bool diagnostics = command == "diagnostics";
+    const bool comparison = diagnostics || command == "compare";
+    if (comparison && (argc == 6 || (diagnostics && argc == 5)) &&
+        std::string_view{argv[2]} == "--db") {
+        const auto inputs = std::span{argv + 4, argv + argc};
+        return write_result(compare_stored(argv[3], inputs, diagnostics));
+    }
 
-    if (argc >= 5) {
+    if (argc >= 4) {
         const auto reader = std::ranges::find(readers, std::string_view{argv[2]}, &reader_t::name);
         if (reader != readers.end()) {
             if (command == "save" && argc == 6)
                 return write_result(save_report(*reader, argv[3], argv[4], argv[5]));
             if (command == "convert" && argc == 5 && is_output_format(argv[3]))
                 return write_result(render(read_report(*reader, argv[4]), argv[3]));
-            if (command == "compare" && argc == 5 &&
-                (std::string_view{argv[3]} != "-" || std::string_view{argv[4]} != "-")) {
+            if (comparison && (argc == 5 || (diagnostics && argc == 4)) &&
+                (argc == 4 || std::string_view{argv[3]} != "-" || std::string_view{argv[4]} != "-")) {
                 const auto load = [reader](const char* path) { return read_report(*reader, path); };
-                return write_result(compare_reports(load, argv[3], argv[4]));
+                return write_result(compare_reports(load, std::span{argv + 3, argv + argc}, diagnostics));
             }
         }
     }
