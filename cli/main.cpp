@@ -31,12 +31,12 @@ constexpr std::array readers{
 };
 
 void print_usage(std::ostream& stream) {
-    stream << "Usage: hollow convert <input-format> <json|html> <file|->\n"
+    stream << "Usage: hollow convert <input-format> <json|html|sarif> <file|->\n"
               "       hollow compare <coverage-format> <baseline> <current>\n"
               "       hollow compare --db <database> <baseline-name> <current-name>\n"
               "       hollow save <input-format> <database> <name> <file|->\n"
               "       hollow list <database>\n"
-              "       hollow export <database> <name> <json|html>\n"
+              "       hollow export <database> <name> <json|html|sarif>\n"
               "Input formats:";
     for (const auto& reader : readers)
         stream << ' ' << reader.name;
@@ -107,6 +107,9 @@ command_result render(const hollow::import_result& report, std::string_view targ
     if (!report)
         return std::unexpected(report.error());
 
+    if (target == "sarif")
+        return hollow::export_sarif(*report);
+
     return target == "html" ? hollow::export_html(*report) : hollow::export_json(*report);
 }
 
@@ -156,7 +159,7 @@ command_result export_report(const char* path, std::string_view name, std::strin
 }
 
 bool is_output_format(std::string_view format) {
-    return format == "json" || format == "html";
+    return format == "json" || format == "html" || format == "sarif";
 }
 
 int write_result(const command_result& output) {

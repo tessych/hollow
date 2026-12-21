@@ -81,6 +81,18 @@ import_result read_sarif(std::span<const std::byte> data) {
             if (run.contains("externalPropertyFileReferences") &&
                 run.at("externalPropertyFileReferences").contains("results"))
                 return std::unexpected("External SARIF results are unsupported");
+            if (run.contains("properties") && run.at("properties").contains("hollowCoverage")) {
+                if (runs.size() != 1)
+                    return std::unexpected("Hollow coverage requires a single SARIF run");
+
+                const auto& coverage = run.at("properties").at("hollowCoverage");
+                const auto& covered = coverage.at("coveredLines");
+                const auto& total = coverage.at("totalLines");
+                if (!covered.is_number_unsigned() || !total.is_number_unsigned() || covered > total)
+                    return std::unexpected("Invalid SARIF hollowCoverage counts");
+
+                report.coverage = coverage_t{covered.get<std::uint64_t>(), total.get<std::uint64_t>()};
+            }
             if (!run.contains("results"))
                 continue;
 
@@ -101,6 +113,47 @@ import_result read_sarif(std::span<const std::byte> data) {
         return report;
     } catch (const json::exception& error) {
         return std::unexpected(std::string{"Invalid SARIF report: "} + error.what());
+    }
+}
+
+std::expected<std::string, std::string> export_sarif(const report_t& report) {
+    json run;
+    run["tool"]["driver"]["name"] = "Hollow";
+    if (report.coverage) {
+        const auto [covered, total] = *report.coverage;
+        if (covered > total)
+            return std::unexpected("Covered line count exceeds total line count");
+
+        run["properties"]["hollowCoverage"] = {{"coveredLines", covered}, {"totalLines", total}};
+    }
+
+    auto& results = run["results"];
+    results = json::array();
+    for (const auto& diagnostic : report.diagnostics) {
+        if (diagnostic.line && (!diagnostic.file || *diagnostic.line == 0))
+            return std::unexpected("SARIF line numbers require a file and must be positive");
+
+        json result;
+        result["message"]["text"] = diagnostic.message;
+        if (diagnostic.file) {
+            if (diagnostic.file->empty())
+                return std::unexpected("Empty SARIF artifact URI");
+
+            auto& physical = result["locations"][0]["physicalLocation"];
+            physical["artifactLocation"]["uri"] = *diagnostic.file;
+            if (diagnostic.line)
+                physical["region"]["startLine"] = *diagnostic.line;
+        }
+        results.push_back(std::move(result));
+    }
+
+    json root;
+    root["version"] = "2.1.0";
+    root["runs"].push_back(std::move(run));
+    try {
+        return root.dump(2);
+    } catch (const json::exception& error) {
+        return std::unexpected(std::string{"Cannot serialize SARIF: "} + error.what());
     }
 }
 
