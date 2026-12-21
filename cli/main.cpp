@@ -38,6 +38,8 @@ void print_usage(std::ostream& stream) {
               "       hollow compare --db <database> <baseline-name> <current-name>\n"
               "       hollow diagnostics <input-format> [baseline] <current>\n"
               "       hollow diagnostics --db <database> [baseline-name] <current-name>\n"
+              "       hollow project init <database> <name>\n"
+              "       hollow project info <database>\n"
               "       hollow save <input-format> <database> <name> <file|->\n"
               "       hollow list <database>\n"
               "       hollow export <database> <name> <json|html|sarif>\n"
@@ -157,6 +159,34 @@ command_result render(const hollow::import_result& report, std::string_view targ
     return target == "html" ? hollow::export_html(*report) : hollow::export_json(*report);
 }
 
+command_result initialize_project(const char* path, std::string_view name) {
+    if (std::string_view{path} == ":memory:")
+        return std::unexpected("Projects require a persistent database");
+    if (auto valid = store::validate_project_name(name); !valid)
+        return std::unexpected(valid.error());
+
+    auto db = store::open(path);
+    if (!db)
+        return std::unexpected(db.error());
+    if (auto initialized = db->initialize_project(name); !initialized)
+        return std::unexpected(initialized.error());
+
+    return std::format("Initialized project {:?}\n", name);
+}
+
+command_result project_info(const char* path) {
+    const auto db = store::open(path, store::access_mode::read_only);
+    if (!db)
+        return std::unexpected(db.error());
+
+    const auto info = db->project_info();
+    if (!info)
+        return std::unexpected(info.error());
+
+    return std::format("Project: {:?}\nCreated (UTC): {}\nReports: {}\n",
+                       info->name, info->created_utc, info->report_count);
+}
+
 command_result save_report(const reader_t& reader, const char* path,
                            std::string_view name, const char* input) {
     if (name.empty() || name.find_first_of("\r\n") != name.npos)
@@ -227,6 +257,10 @@ int main(int argc, char* argv[]) try {
         print_usage(std::cout);
         return 0;
     }
+    if (command == "project" && argc == 5 && std::string_view{argv[2]} == "init")
+        return write_result(initialize_project(argv[3], argv[4]));
+    if (command == "project" && argc == 4 && std::string_view{argv[2]} == "info")
+        return write_result(project_info(argv[3]));
     if (command == "list" && argc == 3)
         return write_result(list_reports(argv[2]));
     if (command == "export" && argc == 5 && is_output_format(argv[4]))

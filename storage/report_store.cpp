@@ -22,15 +22,15 @@ int bind_text(sqlite3_stmt* query, int index, std::string_view value) {
     return sqlite3_bind_text64(query, index, value.data(), value.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
 }
 
-std::expected<std::string_view, std::string> read_text(sqlite3_stmt* query) {
-    if (sqlite3_column_type(query, 0) != SQLITE_TEXT)
+std::expected<std::string_view, std::string> read_text(sqlite3_stmt* query, int column = 0) {
+    if (sqlite3_column_type(query, column) != SQLITE_TEXT)
         return std::unexpected("Expected a text column in the report store");
 
-    const auto* text = sqlite3_column_text(query, 0);
+    const auto* text = sqlite3_column_text(query, column);
     if (!text)
         return std::unexpected(sqlite3_errmsg(sqlite3_db_handle(query)));
 
-    const auto size = static_cast<std::size_t>(sqlite3_column_bytes(query, 0));
+    const auto size = static_cast<std::size_t>(sqlite3_column_bytes(query, column));
     return std::string_view{reinterpret_cast<const char*>(text), size};
 }
 
@@ -63,6 +63,73 @@ std::expected<c_report_store, std::string> c_report_store::open(
         return std::unexpected(sqlite3_errmsg(raw));
 
     return c_report_store{std::move(db)};
+}
+
+std::expected<void, std::string> c_report_store::validate_project_name(std::string_view name) {
+    if (name.find_first_not_of(" \t") == name.npos || name.find_first_of("\r\n") != name.npos ||
+        name.contains('\0'))
+        return std::unexpected("Expected a nonempty, single-line project name");
+
+    return {};
+}
+
+std::expected<void, std::string> c_report_store::initialize_project(std::string_view name) {
+    if (auto valid = validate_project_name(name); !valid)
+        return valid;
+
+    auto* db = database_.get();
+    constexpr auto schema = "CREATE TABLE IF NOT EXISTS hollow_project ("
+                            "id INTEGER PRIMARY KEY CHECK (id = 1), "
+                            "name TEXT NOT NULL, created_utc TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)";
+    if (sqlite3_exec(db, schema, nullptr, nullptr, nullptr) != SQLITE_OK)
+        return std::unexpected(sqlite3_errmsg(db));
+
+    auto query = prepare(db, "INSERT INTO hollow_project(id, name) VALUES (1, ?1)");
+    if (!query)
+        return std::unexpected(query.error());
+    if (bind_text(query->get(), 1, name) != SQLITE_OK)
+        return std::unexpected(sqlite3_errmsg(db));
+
+    if (sqlite3_step(query->get()) == SQLITE_DONE)
+        return {};
+    if (sqlite3_extended_errcode(db) == SQLITE_CONSTRAINT_PRIMARYKEY)
+        return std::unexpected("A project already exists in this database");
+
+    return std::unexpected(sqlite3_errmsg(db));
+}
+
+std::expected<project_info_t, std::string> c_report_store::project_info() const {
+    auto* db = database_.get();
+    auto schema = prepare(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hollow_project'");
+    if (!schema)
+        return std::unexpected(schema.error());
+
+    const auto exists = sqlite3_step(schema->get());
+    if (exists == SQLITE_DONE)
+        return std::unexpected("Project not initialized");
+    if (exists != SQLITE_ROW)
+        return std::unexpected(sqlite3_errmsg(db));
+
+    auto query = prepare(db, "SELECT name, created_utc, (SELECT COUNT(*) FROM hollow_reports) "
+                             "FROM hollow_project WHERE id = 1");
+    if (!query)
+        return std::unexpected(query.error());
+
+    const auto status = sqlite3_step(query->get());
+    if (status == SQLITE_DONE)
+        return std::unexpected("Project not initialized");
+    if (status != SQLITE_ROW)
+        return std::unexpected(sqlite3_errmsg(db));
+
+    const auto name = read_text(query->get());
+    if (!name)
+        return std::unexpected(name.error());
+    const auto created = read_text(query->get(), 1);
+    if (!created)
+        return std::unexpected(created.error());
+
+    return project_info_t{std::string{*name}, std::string{*created},
+                          sqlite3_column_int64(query->get(), 2)};
 }
 
 std::expected<void, std::string> c_report_store::save(
