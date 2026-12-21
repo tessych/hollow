@@ -31,6 +31,7 @@ constexpr std::array readers{
 void print_usage(std::ostream& stream) {
     stream << "Usage: hollow convert <input-format> <json|html> <file|->\n"
               "       hollow compare <input-format> <baseline> <current>\n"
+              "       hollow compare --db <database> <baseline-name> <current-name>\n"
               "       hollow save <input-format> <database> <name> <file|->\n"
               "       hollow list <database>\n"
               "       hollow export <database> <name> <json|html>\n"
@@ -64,13 +65,15 @@ hollow::import_result read_report(const reader_t& reader, const char* path) {
     return reader.read(std::as_bytes(std::span{data}));
 }
 
-std::expected<std::string, std::string> compare_reports(
-    const reader_t& reader, const char* baseline_path, const char* current_path) {
-    const auto baseline = read_report(reader, baseline_path);
+using command_result = std::expected<std::string, std::string>;
+using store = hollow::c_report_store;
+
+command_result compare_reports(const auto& load, const char* baseline_id, const char* current_id) {
+    const auto baseline = load(baseline_id);
     if (!baseline)
         return std::unexpected("Baseline: " + baseline.error());
 
-    const auto current = read_report(reader, current_path);
+    const auto current = load(current_id);
     if (!current)
         return std::unexpected("Current: " + current.error());
 
@@ -89,8 +92,13 @@ std::expected<std::string, std::string> compare_reports(
                        change->line_difference, points);
 }
 
-using command_result = std::expected<std::string, std::string>;
-using store = hollow::c_report_store;
+command_result compare_stored(const char* path, const char* baseline, const char* current) {
+    const auto db = store::open(path, store::access_mode::read_only);
+    if (!db)
+        return std::unexpected(db.error());
+
+    return compare_reports([&db](const char* name) { return db->load(name); }, baseline, current);
+}
 
 command_result render(const hollow::import_result& report, std::string_view target) {
     if (!report)
@@ -174,6 +182,9 @@ int main(int argc, char* argv[]) try {
     if (command == "export" && argc == 5 && is_output_format(argv[4]))
         return write_result(export_report(argv[2], argv[3], argv[4]));
 
+    if (command == "compare" && argc == 6 && std::string_view{argv[2]} == "--db")
+        return write_result(compare_stored(argv[3], argv[4], argv[5]));
+
     if (argc >= 5) {
         const auto reader = std::ranges::find(readers, std::string_view{argv[2]}, &reader_t::name);
         if (reader != readers.end()) {
@@ -182,8 +193,10 @@ int main(int argc, char* argv[]) try {
             if (command == "convert" && argc == 5 && is_output_format(argv[3]))
                 return write_result(render(read_report(*reader, argv[4]), argv[3]));
             if (command == "compare" && argc == 5 &&
-                (std::string_view{argv[3]} != "-" || std::string_view{argv[4]} != "-"))
-                return write_result(compare_reports(*reader, argv[3], argv[4]));
+                (std::string_view{argv[3]} != "-" || std::string_view{argv[4]} != "-")) {
+                const auto load = [reader](const char* path) { return read_report(*reader, path); };
+                return write_result(compare_reports(load, argv[3], argv[4]));
+            }
         }
     }
 
