@@ -6,7 +6,8 @@ target_compile_features(hollow_core INTERFACE cxx_std_23)
 target_include_directories(hollow_core INTERFACE core/include)
 
 find_package(nlohmann_json 3.9 CONFIG REQUIRED)
-add_library(hollow_sdk STATIC sdk/compare.cpp sdk/import.cpp sdk/html.cpp sdk/json.cpp sdk/sarif.cpp)
+add_library(hollow_sdk STATIC sdk/compare.cpp sdk/import.cpp sdk/html.cpp sdk/json.cpp
+    sdk/sanitizer.cpp sdk/sarif.cpp)
 target_include_directories(hollow_sdk PUBLIC sdk/include)
 target_link_libraries(hollow_sdk PUBLIC hollow_core PRIVATE nlohmann_json::nlohmann_json)
 
@@ -22,3 +23,10 @@ target_link_libraries(hollow_storage PUBLIC hollow_sdk PRIVATE SQLite::SQLite3)
 add_executable(hollow_cli cli/main.cpp)
 target_link_libraries(hollow_cli PRIVATE hollow_coverage hollow_storage hollow_sdk)
 set_target_properties(hollow_cli PROPERTIES OUTPUT_NAME hollow)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(hollow_sanitizer_tests tests/sanitizer.cpp)
+    target_link_libraries(hollow_sanitizer_tests PRIVATE hollow_sdk)
+    add_test(NAME sanitizer_import COMMAND hollow_sanitizer_tests)
+endif()

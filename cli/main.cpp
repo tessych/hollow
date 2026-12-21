@@ -4,6 +4,7 @@
 #include <hollow/sdk/html.hpp>
 #include <hollow/sdk/json.hpp>
 #include <hollow/sdk/report_store.hpp>
+#include <hollow/sdk/sanitizer.hpp>
 #include <hollow/sdk/sarif.hpp>
 
 #include <algorithm>
@@ -27,7 +28,8 @@ constexpr std::array readers{
     reader_t{"lcov", hollow::read_lcov},
     reader_t{"llvm-json", hollow::read_llvm_json},
     reader_t{"json", hollow::read_json},
-    reader_t{"sarif", hollow::read_sarif}
+    reader_t{"sarif", hollow::read_sarif},
+    reader_t{"sanitizer", hollow::read_sanitizer}
 };
 
 void print_usage(std::ostream& stream) {
@@ -42,6 +44,7 @@ void print_usage(std::ostream& stream) {
         stream << ' ' << reader.name;
 
     stream << "\nComparison requires reports with line coverage.\n"
+              "sanitizer reads plain-text ASan, UBSan and MSan diagnostic headers.\n"
               "Use - for one input. Results are written to standard output.\n"
               "Example: hollow convert lcov html coverage.info > report.html\n";
 }
